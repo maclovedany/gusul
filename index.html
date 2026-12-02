@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>발표 순서 구슬 레이스 대전</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --page: #F0EFF8;
+    --ink: #1B1A3A;
+    --board: #26246B;
+    --pink: #FF6B9A;
+    --yellow: #FFD23F;
+    --muted: #6E6C8F;
+    --line: #D9D7EA;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font-family: "Noto Sans KR", system-ui, sans-serif;
+    line-height: 1.5;
+  }
+  .wrap {
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: 20px 20px 32px;
+    display: grid;
+    grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
+    gap: 20px 36px;
+    align-items: start;
+  }
+  header { grid-column: 1 / -1; }
+  h1 {
+    font-family: "Jua", "Noto Sans KR", sans-serif;
+    font-weight: 400;
+    font-size: clamp(1.9rem, 4vw, 2.6rem);
+    line-height: 1.15;
+    margin: 0 0 4px;
+  }
+  header p { margin: 0; color: var(--muted); }
+
+  .board {
+    background: var(--board);
+    border-radius: 22px;
+    overflow: hidden;
+    position: relative;
+    height: min(820px, calc(100vh - 150px));
+    min-height: 420px;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+  .caster {
+    position: absolute; left: 14px; right: 14px; bottom: 14px;
+    background: #fff; color: var(--ink);
+    border: 2px solid var(--ink); border-radius: 14px;
+    padding: 9px 14px;
+    font-family: "Jua", "Noto Sans KR", sans-serif;
+    font-size: 1.15rem; line-height: 1.35;
+  }
+  .caster::before { content: "🎙 "; }
+  .caster:empty { display: none; }
+
+  .panel h2 {
+    font-family: "Jua", "Noto Sans KR", sans-serif;
+    font-weight: 400;
+    font-size: 1.35rem;
+    margin: 0 0 10px;
+  }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th {
+    text-align: left;
+    font-weight: 500;
+    font-size: 0.85rem;
+    color: var(--muted);
+    padding: 0 10px 6px;
+  }
+  td { padding: 11px 10px; border-top: 1px solid var(--line); }
+  td.num { font-family: "Jua", sans-serif; font-size: 1.15rem; width: 3rem; }
+  td.time { color: var(--muted); white-space: nowrap; width: 8.5rem; }
+  td.team { font-weight: 700; font-size: 1.05rem; }
+  tr.provisional td.team { font-weight: 400; opacity: 0.45; }
+  tr.fixed { background: #fff; }
+  .dot {
+    display: inline-block;
+    width: 0.8em; height: 0.8em;
+    border-radius: 50%;
+    margin-right: 0.5em;
+    border: 1.5px solid var(--ink);
+    vertical-align: -0.05em;
+  }
+
+  .status { min-height: 1.5em; margin: 16px 0 12px; font-weight: 500; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  button {
+    font: inherit;
+    font-weight: 700;
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    padding: 10px 22px;
+    background: #fff;
+    cursor: pointer;
+  }
+  button.primary { background: var(--yellow); font-size: 1.1rem; padding: 12px 30px; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; }
+  .confirm {
+    margin-top: 14px;
+    padding: 14px 16px;
+    background: #fff;
+    border: 2px solid var(--ink);
+    border-radius: 14px;
+  }
+  .confirm p { margin: 0 0 10px; }
+  textarea {
+    width: 100%; margin-top: 12px; height: 11.5em;
+    font: inherit; padding: 10px; border: 2px solid var(--ink); border-radius: 12px;
+  }
+  .lobby { margin-bottom: 18px; }
+  .lobby p { margin: 0 0 8px; }
+  .joinurl { font-weight: 700; word-break: break-all; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+  .chips li { padding: 3px 10px; border: 1.5px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 0.9rem; }
+  .chips li.on { border-color: var(--ink); color: var(--ink); background: #fff; font-weight: 700; }
+  button.small { padding: 4px 14px; font-size: 0.9rem; }
+
+  body.ctl .wrap { display: none; }
+  #pad { max-width: 520px; margin: 0 auto; padding: 24px 20px; text-align: center; user-select: none; -webkit-user-select: none; }
+  #pad h1 { margin-bottom: 8px; }
+  #padStatus { min-height: 3em; margin: 0 0 18px; font-size: 1.1rem; }
+  #padTeams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #padTeams button { border-radius: 14px; padding: 16px 8px; font-size: 1.1rem; }
+  #padKeys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; touch-action: none; }
+  #padKeys button { border-radius: 16px; padding: 22px 0; font-size: 1.5rem; touch-action: none; }
+  #padKeys button.down { background: var(--yellow); }
+  #padKeys .grab { grid-column: 1 / -1; font-size: 1.2rem; background: var(--pink); }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 800px) {
+    .wrap { grid-template-columns: minmax(0, 1fr); }
+    .board { height: 68vh; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>발표 순서 구슬 레이스 대전</h1>
+    <p>먼저 들어온 순서대로 발표합니다. 방향키로 움직이고, 스페이스바를 누른 채 다른 구슬에 닿으면 잡아서 뒤로 던집니다.</p>
+  </header>
+
+  <div class="board"><canvas id="cv" aria-label="구슬 레이스 코스"></canvas><div class="caster" id="caster"></div></div>
+
+  <section class="panel">
+    <div class="lobby">
+      <h2>팀 접속</h2>
+      <p id="netStatus">연결하는 중입니다.</p>
+      <p><span class="joinurl" id="joinUrl"></span> <button class="small" id="copyLink" hidden>주소 복사</button></p>
+      <ul class="chips" id="chips"></ul>
+    </div>
+    <h2>발표 순서</h2>
+    <table>
+      <thead><tr><th>순서</th><th>시간</th><th>팀</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="status" id="status" aria-live="polite"></p>
+    <div class="actions">
+      <button class="primary" id="start">레이스 시작</button>
+      <button id="copy" hidden>결과 복사</button>
+      <button id="replay" hidden>리플레이</button>
+      <button id="redo" hidden>다시 뽑기</button>
+      <button id="mute">소리 끄기</button>
+    </div>
+    <div class="confirm" id="confirm" hidden>
+      <p>다시 뽑으면 지금 결과는 사라집니다.</p>
+      <div class="actions">
+        <button id="redoYes">다시 뽑기</button>
+        <button id="redoNo">취소</button>
+      </div>
+    </div>
+    <textarea id="manual" readonly hidden aria-label="결과 텍스트"></textarea>
+  </section>
+</div>
+
+<section id="pad" hidden>
+  <h1 id="padTitle">팀을 고르세요</h1>
+  <p id="padStatus">진행자 화면에 연결하는 중입니다.</p>
+  <div id="padTeams"></div>
+  <div id="padKeys" hidden>
+    <span></span><button data-bit="4" aria-label="위">↑</button><span></span>
+    <button data-bit="1" aria-label="왼쪽">←</button><button data-bit="8" aria-label="아래">↓</button><button data-bit="2" aria-label="오른쪽">→</button>
+    <button class="grab" data-bit="16">잡아 던지기 (스페이스바)</button>
+  </div>
+</section>
+
+<script>
+/*SIM-START*/
+const W = 600, H = 3840, R = 12, FINISH = 3780, G = 900, SEG_T = 3;
+
+function createSim(rnd, count) {
+  const pegs = [], segs = [], spinners = [];
+  const peg = (x, y, r, e, bumper) => pegs.push({ x, y, r: r || 6, e: e || 0.5, bumper: !!bumper, hit: -9 });
+  const seg = (x1, y1, x2, y2) => segs.push({ x1, y1, x2, y2 });
+
+  // 벽
+  seg(20, -200, 20, 3560); seg(580, -200, 580, 3560);
+
+  // 핀 격자 (bumpers 근처는 비움)
+  const grid = (y0, rows, bumpers) => {
+    for (let row = 0; row < rows; row++) {
+      const odd = row % 2;
+      for (let x = odd ? 90 : 55; x <= 545; x += 70) {
+        const edge = x < 60 || x > 540;
+        const px = x + (edge ? 0 : (rnd() - 0.5) * 6);
+        const py = y0 + row * 62 + (rnd() - 0.5) * 8;
+        if (bumpers.some(b => Math.hypot(b[0] - px, b[1] - py) < 62)) continue;
+        peg(px, py);
+      }
+    }
+    for (const b of bumpers) peg(b[0], b[1], 22, 1.1, true);
+  };
+  grid(170, 9, []);
+
+  // 지그재그 경사로
+  seg(20, 800, 470, 900); seg(580, 960, 130, 1060); seg(20, 1120, 470, 1220);
+
+  // 회전 날개
+  for (const [cx, cy] of [[150, 1400], [450, 1400], [300, 1580]]) {
+    spinners.push({ cx, cy, len: 75, ang: rnd() * Math.PI, w: (rnd() < 0.5 ? -1 : 1) * (2 + rnd()) });
+  }
+  for (const [x, y] of [[300, 1330], [300, 1440], [100, 1560], [500, 1560], [200, 1680], [400, 1680]]) peg(x, y);
+
+  grid(1770, 7, [[160, 1894], [440, 1894], [300, 2018]]);
+
+  // 깔때기와 결승 통로
+  // 두 번째 지그재그 (반대 방향)
+  seg(580, 2280, 130, 2380); seg(20, 2440, 470, 2540); seg(580, 2600, 130, 2700);
+
+  // 두 번째 회전 날개
+  for (const [cx, cy] of [[300, 2880], [150, 3060], [450, 3060]]) {
+    spinners.push({ cx, cy, len: 75, ang: rnd() * Math.PI, w: (rnd() < 0.5 ? -1 : 1) * (2 + rnd()) });
+  }
+  for (const [x, y] of [[100, 2900], [500, 2900], [300, 2990], [300, 3150]]) peg(x, y);
+
+  grid(3230, 5, [[300, 3292], [160, 3416], [440, 3416]]);
+
+  seg(20, 3560, 250, 3720); seg(580, 3560, 350, 3720);
+  seg(250, 3720, 250, 3840); seg(350, 3720, 350, 3840);
+
+  // 출발 위치를 섞는다
+  const slots = [];
+  for (let i = 0; i < count; i++) slots.push(55 + 70 * i);
+  for (let i = slots.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  const marbles = slots.map((x, id) => ({
+    id, x, y: 60, vx: (rnd() - 0.5) * 80, vy: 0, done: false, cx: x, cy: 60, ct: 0, dizzy: 0, cd: 0, safe: 0
+  }));
+  return { t: 0, rnd, pegs, segs, spinners, marbles, order: [], kicks: 0, events: [], n: 0, inputs: slots.map(() => 0) };
+}
+
+function hitCircle(m, p, t) {
+  const dx = m.x - p.x, dy = m.y - p.y, min = R + p.r;
+  const d2 = dx * dx + dy * dy;
+  if (d2 >= min * min) return;
+  const d = Math.sqrt(d2) || 0.001, nx = dx / d, ny = dy / d;
+  m.x = p.x + nx * min; m.y = p.y + ny * min;
+  const vn = m.vx * nx + m.vy * ny;
+  if (vn < 0) {
+    let out = -p.e * vn;
+    if (p.bumper) { out = Math.max(out, 320); p.hit = t; }
+    m.vx += (out - vn) * nx; m.vy += (out - vn) * ny;
+    return p.bumper;
+  }
+}
+
+function hitSeg(m, x1, y1, x2, y2, cx, cy, w) {
+  const ex = x2 - x1, ey = y2 - y1;
+  let u = ((m.x - x1) * ex + (m.y - y1) * ey) / (ex * ex + ey * ey);
+  u = u < 0 ? 0 : u > 1 ? 1 : u;
+  const qx = x1 + ex * u, qy = y1 + ey * u;
+  const dx = m.x - qx, dy = m.y - qy, min = R + SEG_T;
+  const d2 = dx * dx + dy * dy;
+  if (d2 >= min * min) return;
+  const d = Math.sqrt(d2) || 0.001, nx = dx / d, ny = dy / d;
+  m.x = qx + nx * min; m.y = qy + ny * min;
+  const sx = w ? -w * (qy - cy) : 0, sy = w ? w * (qx - cx) : 0;
+  const vn = (m.vx - sx) * nx + (m.vy - sy) * ny;
+  if (vn < 0) { m.vx -= 1.35 * vn * nx; m.vy -= 1.35 * vn * ny; return !!w && vn < -150; }
+}
+
+function step(sim, dt) {
+  sim.t += dt;
+  for (const s of sim.spinners) s.ang += s.w * dt;
+  sim.n++;
+  const live = sim.marbles.filter(m => !m.done);
+  const canGrab = (a, b) => (sim.inputs[a.id] & 16) && a.cd <= sim.t && a.dizzy <= sim.t && b.safe <= sim.t;
+  for (const m of live) {
+    m.vy += G * dt;
+    // 입력: 1 왼쪽, 2 오른쪽, 4 위, 8 아래 (어지러운 동안은 안 먹힌다)
+    const k = m.dizzy > sim.t ? 0 : sim.inputs[m.id];
+    if (k) {
+      m.vx += ((k & 2 ? 1 : 0) - (k & 1 ? 1 : 0)) * 900 * dt;
+      m.vy += ((k & 8 ? 500 : 0) - (k & 4 ? 600 : 0)) * dt;
+    }
+    const sp = Math.hypot(m.vx, m.vy);
+    if (sp > 1300) { m.vx *= 1300 / sp; m.vy *= 1300 / sp; }
+    m.x += m.vx * dt; m.y += m.vy * dt;
+    for (const p of sim.pegs) if (Math.abs(p.y - m.y) < 40) {
+      const hit = hitCircle(m, p, sim.t);
+      if (hit !== undefined) sim.events.push({ type: hit ? 'bump' : 'peg', id: m.id });
+    }
+    for (const s of sim.segs) hitSeg(m, s.x1, s.y1, s.x2, s.y2);
+    for (const s of sim.spinners) {
+      if (Math.abs(s.cy - m.y) > 110) continue;
+      for (let k = 0; k < 2; k++) {
+        const a = s.ang + k * Math.PI / 2, ax = Math.cos(a) * s.len, ay = Math.sin(a) * s.len;
+        if (hitSeg(m, s.cx - ax, s.cy - ay, s.cx + ax, s.cy + ay, s.cx, s.cy, s.w) && m.dizzy <= sim.t) {
+          m.dizzy = sim.t + 1.2; sim.events.push({ type: 'spin', id: m.id });
+        }
+      }
+    }
+  }
+  for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+    const a = live[i], b = live[j];
+    const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy;
+    if (d2 >= 4 * R * R) continue;
+    const d = Math.sqrt(d2) || 0.001, nx = dx / d, ny = dy / d, push = (2 * R - d) / 2;
+    a.x += nx * push; a.y += ny * push; b.x -= nx * push; b.y -= ny * push;
+    const ga = canGrab(a, b), gb = canGrab(b, a);
+    if (ga || gb) {   // 잡아서 뒤(위)로 던진다
+      const th = ga && (!gb || sim.rnd() < 0.5) ? a : b, vi = th === a ? b : a;
+      vi.vy = -750; vi.vx = (sim.rnd() - 0.5) * 400;
+      vi.dizzy = sim.t + 1; vi.safe = sim.t + 2.5; th.cd = sim.t + 2.5;
+      sim.events.push({ type: 'throw', id: th.id, target: vi.id });
+      continue;
+    }
+    const vr = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+    if (vr < 0) {
+      const jn = -0.85 * vr;
+      a.vx += jn * nx; a.vy += jn * ny; b.vx -= jn * nx; b.vy -= jn * ny;
+    }
+  }
+  // 결승선 통과: 같은 순간이면 더 아래에 있는 구슬이 먼저
+  live.filter(m => m.y > FINISH).sort((a, b) => b.y - a.y).forEach(m => { m.done = true; sim.order.push(m.id); sim.events.push({ type: 'finish', id: m.id }); });
+  // 멈춘 구슬은 살짝 튕겨 준다
+  for (const m of live) {
+    if (m.done) continue;
+    if (Math.hypot(m.x - m.cx, m.y - m.cy) > 6) { m.cx = m.x; m.cy = m.y; m.ct = sim.t; }
+    else if (sim.t - m.ct > 1.5) {
+      m.vx = (sim.rnd() - 0.5) * 400; m.vy = -250; m.ct = sim.t; sim.kicks++; sim.events.push({ type: 'kick', id: m.id });
+    }
+  }
+  // 안전장치: 2분이 지나면 현재 위치 순으로 마감
+  if (sim.t > 180) {
+    sim.marbles.filter(m => !m.done).sort((a, b) => b.y - a.y).forEach(m => { m.done = true; sim.order.push(m.id); });
+  }
+}
+
+function ranking(sim) {
+  const rest = sim.marbles.filter(m => !m.done).sort((a, b) => b.y - a.y).map(m => m.id);
+  return sim.order.concat(rest);
+}
+/*SIM-END*/
+
+const TEAMS = ['4P', 'DAX', 'AXA', '장바구니', 'TREAGENT', '먼크이성', 'haruharu', 'AXO'];
+const TIMES = ['02:00 ~ 02:30', '02:30 ~ 03:00', '03:00 ~ 03:30', '03:30 ~ 04:00',
+               '04:00 ~ 04:30', '04:30 ~ 05:00', '05:00 ~ 05:30', '05:30 ~ 06:00'];
+const COLORS = ['#FF5A5F', '#FF9E2C', '#FFE45C', '#4ADE80', '#38D6F5', '#6FA0FF', '#C58BFF', '#FFB3D9'];
+const STORE = 'marble-race-order-game';
+
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const LINES = {
+  start: ['출발! 다들 먼저 발표하고 싶어서 난리입니다. 아마도요.', '출발했습니다! 발표 자료는 다 만들고 오셨죠?'],
+  bump: ['{t}, 범퍼에 제대로 튕겼습니다!', '{t} 어디 가세요? 그쪽 아닙니다!', '{t}, 방금 건 좀 아팠겠는데요.'],
+  spin: ['{t}, 회전 날개에 휘말렸습니다. 어지럽겠네요.', '{t} 세탁기 체험 중입니다.', '{t}, 한 바퀴 더 돌고 싶은 모양입니다.'],
+  lead: ['선두가 바뀝니다! {t} 치고 나옵니다!', '{t}, 지금 1등인데 1등이 좋은 건지는 모르겠습니다.', '{t} 맨 앞입니다. 첫 발표가 그렇게 하고 싶었나요?'],
+  last: ['{t}, 여유가 넘칩니다. 급할 거 없다는 표정이에요.', '{t} 아직 위에서 경치 구경 중입니다.', '{t}, 마지막 발표를 노리는 고도의 전략일 수도 있습니다.'],
+  kick: ['{t} 졸다가 깼습니다.'],
+  throw: ['{t}, {u} 잡아서 뒤로 던졌습니다!', '{t}의 던지기! {u} 하늘을 납니다!', '{u}, {t}한테 잡혔습니다. 다시 올라갑니다!'],
+  first: ['{t} 1번 확정! 매도 먼저 맞는 게 낫습니다.', '{t} 1번! 끝내고 편하게 구경하는 자리입니다.'],
+  mid: ['{t} 골인! {n}번, {time}입니다.', '{t}, {n}번 자리를 차지했습니다. 무난합니다. 아주 무난해요.',
+        '{t} {n}번 통과! 앞 팀 보면서 마음의 준비를 할 수 있습니다.', '{t} {n}번! 딱 졸릴 시간은 피했…는지는 모르겠습니다.'],
+  final: ['{t}, 대미를 장식합니다. 마지막 발표, 박수는 제일 큽니다.']
+};
+const BUBBLES = {
+  bump: ['으악!', '아야!', '왜 나만!'], spin: ['어지러워~', '살려줘!', '멈춰줘!'],
+  lead: ['비켜!', '먼저 간다!'], last: ['천천히 가자', '먼저들 가'], finish: ['골인!'], kick: ['헉!'],
+  grab: ['잡았다!', '저리 가!'], flown: ['으아아~', '이건 반칙!']
+};
+let sayUntil = 0, sayPrio = 0, leaderId = -1, lastTalk = 0;
+
+// 효과음: 시작 버튼을 누를 때 오디오를 켠다
+let ac = null, muted = false, lastTick = 0, lastCount = 0;
+function tone(f, dur, type, vol, to, delay) {
+  if (!ac || muted) return;
+  const t = ac.currentTime + (delay || 0), o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+const SFX = {
+  count: () => tone(440, 0.15, 'square', 0.1),
+  go: () => tone(880, 0.5, 'square', 0.12),
+  peg: () => {
+    const now = performance.now();
+    if (now - lastTick < 45) return;
+    lastTick = now; tone(900 + Math.random() * 700, 0.05, 'triangle', 0.06);
+  },
+  bump: () => tone(180, 0.2, 'sine', 0.25, 700),
+  spin: () => tone(700, 0.35, 'sawtooth', 0.08, 120),
+  kick: () => tone(300, 0.1, 'square', 0.08, 600),
+  throw: () => tone(300, 0.3, 'sawtooth', 0.15, 1200),
+  finish: () => { tone(880, 0.15, 'triangle', 0.2); tone(1320, 0.3, 'triangle', 0.2, 0, 0.12); },
+  fanfare: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.6 : 0.16, 'square', 0.12, 0, 0.5 + i * 0.16))
+};
+const bubbles = {};
+
+function say(key, id, prio, extra) {
+  const now = performance.now();
+  if (now < sayUntil && prio <= sayPrio) return;
+  let text = pick(LINES[key]);
+  if (id != null) text = text.replace('{t}', TEAMS[id]);
+  if (extra) text = text.replace('{n}', extra.n).replace('{time}', extra.time).replace('{u}', extra.u);
+  $('caster').textContent = text;
+  sayUntil = now + (prio >= 3 ? 2200 : 1600); sayPrio = prio;
+}
+function bubble(key, id) { bubbles[id] = { text: pick(BUBBLES[key]), until: performance.now() + 900 }; }
+
+function commentate() {
+  for (const e of sim.events.splice(0)) {
+    SFX[e.type]();
+    if (e.type === 'peg') continue;
+    if (e.type === 'finish') {
+      const n = sim.order.indexOf(e.id) + 1;
+      if (n === TEAMS.length) SFX.fanfare();
+      say(n === 1 ? 'first' : n === TEAMS.length ? 'final' : 'mid', e.id, 3 + n / 10, { n, time: TIMES[n - 1] });
+    } else if (e.type === 'throw') {
+      bubble('grab', e.id); bubble('flown', e.target); say('throw', e.id, 2.5, { u: TEAMS[e.target] });
+    } else { bubble(e.type, e.id); say(e.type, e.id, 1); }
+  }
+  const live = sim.marbles.filter(m => !m.done).sort((a, b) => b.y - a.y);
+  if (live.length < 2) return;
+  const lead = live[0], tail = live[live.length - 1], now = performance.now();
+  if (lead.id !== leaderId) {
+    if (leaderId !== -1 && lead.y > 200) { bubble('lead', lead.id); say('lead', lead.id, 2); }
+    leaderId = lead.id;
+  }
+  if (now - lastTalk > 4500 && lead.y - tail.y > 250) {
+    lastTalk = now; bubble('last', tail.id); say('last', tail.id, 1.5);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+// 같은 seed면 같은 레이스가 나온다. 리플레이는 이 seed로 다시 돌린다.
+function seeded(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+let seed = 0, sim;
+const net = TEAMS.map(() => 0);     // 팀 조종기에서 지금 들어오는 입력
+let log = [], lp = 0;               // [스텝 번호, 팀, 입력]을 이어 붙인 기록 (리플레이용)
+let publishLobby = () => {};
+function newSim(s) {
+  seed = s == null ? Math.floor(Math.random() * 4294967296) : s;
+  sim = createSim(seeded(seed), TEAMS.length);
+}
+newSim();
+let phase = 'idle';          // idle → count → race → done
+let countStart = 0, camY = 0, acc = 0, last = 0, lastKey = '';
+let finalOrder = null;
+let scale = 1, viewH = 760;
+
+function resize() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  scale = r.width / W; viewH = r.height / scale;
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+}
+
+function renderRows(order, fixedCount) {
+  const key = order.join(',') + '|' + fixedCount;
+  if (key === lastKey) return;
+  lastKey = key;
+  $('rows').innerHTML = TIMES.map((time, i) => {
+    const id = order[i], fixed = i < fixedCount;
+    const team = id == null ? '' :
+      `<span class="dot" style="background:${COLORS[id]}"></span>${TEAMS[id]}`;
+    return `<tr class="${fixed ? 'fixed' : 'provisional'}"><td class="num">${i + 1}</td>` +
+           `<td class="time">${time}</td><td class="team">${team}</td></tr>`;
+  }).join('');
+}
+
+function resultText() {
+  return '발표 순서\n' + finalOrder.map((id, i) => `${i + 1}. ${TIMES[i]}  ${TEAMS[id]}`).join('\n');
+}
+
+function showDone() {
+  phase = 'done'; publishLobby();
+  renderRows(finalOrder, TEAMS.length);
+  $('status').textContent = '발표 순서가 정해졌습니다.';
+  $('start').hidden = true; $('copy').hidden = false; $('redo').hidden = false;
+  $('replay').hidden = false; $('replay').disabled = false; $('redo').disabled = false;
+}
+
+function reset() {
+  try { localStorage.removeItem(STORE); } catch (e) {}
+  newSim();
+  finalOrder = null; phase = 'idle'; camY = 0; log = []; publishLobby();
+  renderRows([], 0);
+  $('status').textContent = '';
+  $('caster').textContent = ''; sayUntil = 0; leaderId = -1;
+  $('start').hidden = false; $('start').disabled = false; $('start').textContent = '레이스 시작';
+  $('copy').hidden = true; $('copy').textContent = '결과 복사';
+  $('redo').hidden = true; $('replay').hidden = true; $('confirm').hidden = true; $('manual').hidden = true;
+}
+
+function draw(now) {
+  const dt = Math.min((now - last) / 1000 || 0, 0.05); last = now;
+
+  if (phase === 'count' && now - countStart >= 2400) { phase = 'race'; $('status').textContent = '레이스 중입니다.'; lastTalk = now; say('start', null, 2); SFX.go(); }
+  const running = phase === 'race' || phase === 'replay';
+  if (running) {
+    acc += dt * (phase === 'replay' ? 0.5 : 1);
+    while (acc >= 1 / 240) {
+      if (phase === 'race') {
+        for (let i = 0; i < net.length; i++) if (sim.inputs[i] !== net[i]) { sim.inputs[i] = net[i]; log.push(sim.n, i, net[i]); }
+      } else {
+        while (lp < log.length && log[lp] === sim.n) { sim.inputs[log[lp + 1]] = log[lp + 2]; lp += 3; }
+      }
+      step(sim, 1 / 240); acc -= 1 / 240;
+      if (sim.order.length === TEAMS.length) break;
+    }
+    if (phase === 'race') renderRows(ranking(sim), sim.order.length);
+    commentate();
+    if (sim.order.length === TEAMS.length) {
+      if (phase === 'race') {
+        finalOrder = sim.order.slice();
+        try { localStorage.setItem(STORE, JSON.stringify({ order: finalOrder, seed, log })); } catch (e) {}
+      }
+      showDone();
+    }
+  }
+
+  // 카메라는 선두 구슬을 따라간다
+  let target = 0;
+  if (running) {
+    const lead = Math.max(...sim.marbles.filter(m => !m.done).map(m => m.y), 0);
+    target = lead - viewH * 0.45;
+  } else if (phase === 'done') target = H;
+  target = Math.max(0, Math.min(H - viewH, target));
+  camY += (target - camY) * Math.min(1, dt * 5);
+
+  ctx.fillStyle = '#26246B';
+  ctx.fillRect(0, 0, W, viewH);
+  ctx.save();
+  ctx.translate(0, -camY);
+
+  // 결승선
+  for (let i = 0; i < 10; i++) {
+    ctx.fillStyle = i % 2 ? '#26246B' : '#fff';
+    ctx.fillRect(250 + i * 10, FINISH - 5, 10, 10);
+  }
+
+  ctx.lineCap = 'round'; ctx.lineWidth = SEG_T * 2; ctx.strokeStyle = '#FF6B9A';
+  ctx.beginPath();
+  for (const s of sim.segs) { ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); }
+  ctx.stroke();
+
+  ctx.strokeStyle = '#FFD23F';
+  for (const s of sim.spinners) {
+    ctx.beginPath();
+    for (let k = 0; k < 2; k++) {
+      const a = s.ang + k * Math.PI / 2, ax = Math.cos(a) * s.len, ay = Math.sin(a) * s.len;
+      ctx.moveTo(s.cx - ax, s.cy - ay); ctx.lineTo(s.cx + ax, s.cy + ay);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#FFD23F';
+    ctx.beginPath(); ctx.arc(s.cx, s.cy, 7, 0, 7); ctx.fill();
+  }
+
+  for (const p of sim.pegs) {
+    if (p.y < camY - 30 || p.y > camY + viewH + 30) continue;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7);
+    if (p.bumper) {
+      const flash = sim.t - p.hit < 0.12;
+      ctx.fillStyle = flash ? '#FFD23F' : '#fff'; ctx.fill();
+      ctx.lineWidth = 5; ctx.strokeStyle = '#FF6B9A'; ctx.stroke();
+    } else { ctx.fillStyle = '#B9B6F2'; ctx.fill(); }
+  }
+
+  if (phase === 'idle' || phase === 'count') {   // 출발 게이트
+    ctx.lineWidth = 4; ctx.strokeStyle = '#fff';
+    ctx.beginPath(); ctx.moveTo(24, 76); ctx.lineTo(576, 76); ctx.stroke();
+  }
+
+  ctx.font = '14px Jua, "Noto Sans KR", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  for (const m of sim.marbles) {
+    if (m.done) continue;
+    ctx.beginPath(); ctx.arc(m.x, m.y, R, 0, 7);
+    ctx.fillStyle = COLORS[m.id]; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = '#1B1A3A'; ctx.stroke();
+    // 눈: 가는 방향을 보고, 날개에 맞으면 X자가 된다
+    const sp = Math.hypot(m.vx, m.vy) || 1, ox = m.vx / sp * 1.6, oy = m.vy / sp * 1.6;
+    for (const ex of [-4.5, 4.5]) {
+      const x = m.x + ex, y = m.y - 2;
+      if (m.dizzy > sim.t) {
+        ctx.lineWidth = 1.6; ctx.beginPath();
+        ctx.moveTo(x - 2.5, y - 2.5); ctx.lineTo(x + 2.5, y + 2.5);
+        ctx.moveTo(x + 2.5, y - 2.5); ctx.lineTo(x - 2.5, y + 2.5); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(x, y, 3.6, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x + ox, y + oy, 1.7, 0, 7); ctx.fillStyle = '#1B1A3A'; ctx.fill();
+      }
+    }
+  }
+  const racing = sim.marbles.filter(m => !m.done).sort((a, b) => b.y - a.y);
+  for (const m of sim.marbles) {
+    if (m.done) continue;
+    const tx = Math.max(34, Math.min(W - 34, m.x));
+    ctx.lineWidth = 4; ctx.strokeStyle = '#1B1A3A'; ctx.lineJoin = 'round';
+    ctx.strokeText(TEAMS[m.id], tx, m.y - R - 5);
+    ctx.fillStyle = '#fff'; ctx.fillText(TEAMS[m.id], tx, m.y - R - 5);
+    const b = bubbles[m.id];
+    let top = '';
+    if (b && b.until > now) top = b.text;
+    else if (running && racing.length > 1) top = m === racing[0] ? '👑' : m === racing[racing.length - 1] ? '🐢' : '';
+    if (top) {
+      ctx.strokeText(top, tx, m.y - R - 22);
+      ctx.fillStyle = '#FFD23F'; ctx.fillText(top, tx, m.y - R - 22);
+    }
+  }
+  ctx.restore();
+
+  // 카운트다운, 종료 문구
+  let big = '';
+  if (phase === 'count') {
+    big = String(3 - Math.floor((now - countStart) / 800));
+    if (big !== lastCount) { lastCount = big; SFX.count(); }
+  }
+  if (phase === 'done' && camY > H - viewH - 5) big = '추첨 완료';
+  if (big) {
+    ctx.font = (phase === 'count' ? 150 : 64) + 'px Jua, "Noto Sans KR", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FFD23F';
+    ctx.fillText(big, W / 2, viewH * 0.42);
+  }
+  if (phase === 'replay') {
+    ctx.font = '22px Jua, "Noto Sans KR", sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillStyle = '#FFD23F';
+    ctx.fillText('리플레이 ×0.5', 36, 14);
+  }
+  requestAnimationFrame(draw);
+}
+
+$('start').onclick = () => {
+  if (phase !== 'idle') return;
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
+  lastCount = 0;
+  phase = 'count'; countStart = performance.now(); log = []; publishLobby();
+  $('start').disabled = true; $('start').textContent = '레이스 중';
+  $('status').textContent = '곧 출발합니다.';
+};
+$('copy').onclick = () => {
+  const text = resultText();
+  const fallback = () => { const t = $('manual'); t.value = text; t.hidden = false; t.select(); };
+  try {
+    navigator.clipboard.writeText(text).then(() => { $('copy').textContent = '복사했습니다'; }, fallback);
+  } catch (e) { fallback(); }
+};
+$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? '소리 켜기' : '소리 끄기'; };
+$('replay').onclick = () => {
+  if (phase !== 'done') return;
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
+  newSim(seed);
+  phase = 'replay'; lp = 0; camY = 0; acc = 0; leaderId = -1; lastTalk = performance.now();
+  $('replay').disabled = true; $('redo').disabled = true; $('confirm').hidden = true;
+  $('caster').textContent = ''; sayUntil = 0;
+  $('status').textContent = '리플레이 중입니다. 절반 속도로 재생합니다.';
+};
+$('redo').onclick = () => { $('confirm').hidden = false; $('redoNo').focus(); };
+$('redoNo').onclick = () => { $('confirm').hidden = true; };
+$('redoYes').onclick = reset;
+
+// ===== 접속 =====
+// 팀 조종기와 진행자 화면은 공개 MQTT 중계 서버를 거쳐 방 코드로 만난다.
+// 주고받는 것은 방 코드, 팀 번호, 누른 키뿐이다.
+const BROKERS = [['broker.emqx.io', 8084, '/mqtt'], ['broker.hivemq.com', 8884, '/mqtt'], ['test.mosquitto.org', 8081, '/mqtt']];
+const JOIN = /^#j-([a-z0-9]+)-(\d)$/.exec(location.hash);
+const rid = n => Array.from({ length: n }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 31)]).join('');
+
+function connect(bi, subs, onMsg, onState) {
+  let client;
+  const link = {
+    up: false,
+    send(topic, text, retained) {
+      if (!link.up) return;
+      const m = new Paho.MQTT.Message(text); m.destinationName = topic; m.retained = !!retained;
+      try { client.send(m); } catch (e) {}
+    }
+  };
+  const open = () => {
+    client = new Paho.MQTT.Client(BROKERS[bi][0], BROKERS[bi][1], BROKERS[bi][2], 'mr' + rid(10));
+    client.onMessageArrived = m => onMsg(m.destinationName, m.payloadString);
+    client.onConnectionLost = () => { link.up = false; onState('down'); setTimeout(open, 2000); };
+    client.connect({
+      useSSL: true, timeout: 6, keepAliveInterval: 20,
+      onSuccess: () => { link.up = true; subs.forEach(s => client.subscribe(s)); onState('up'); },
+      onFailure: () => { link.up = false; if (onState('fail') !== false) setTimeout(open, 2000); }
+    });
+  };
+  open();
+  return link;
+}
+
+function host() {
+  let room;
+  try { room = localStorage.getItem('marble-room'); } catch (e) {}
+  if (!/^[a-z0-9]{5}$/.test(room || '')) { room = rid(5); try { localStorage.setItem('marble-room', room); } catch (e) {} }
+  const base = 'mrace/' + room + '/';
+  const owner = TEAMS.map(() => null), seen = TEAMS.map(() => 0);
+  let link = null, everUp = false;
+
+  $('chips').innerHTML = TEAMS.map(() => '<li></li>').join('');
+  const chips = [...$('chips').children];
+  chips.forEach((li, i) => { li.textContent = TEAMS[i]; });
+  const renderLobby = () => chips.forEach((li, i) => li.classList.toggle('on', !!owner[i]));
+
+  publishLobby = () => { if (link) link.send(base + 'lobby', JSON.stringify({ o: owner, p: phase, r: finalOrder }), true); };
+
+  function onMsg(topic, text) {
+    const part = topic.split('/'), i = +part[3], now = performance.now();
+    if (!(i >= 0 && i < TEAMS.length)) return;
+    if (part[2] === 'claim') {
+      if (!owner[i] || owner[i] === text) { owner[i] = text.slice(0, 20); seen[i] = now; renderLobby(); publishLobby(); }
+    } else if (part[2] === 'in') {
+      const [id, bits] = text.split(':');
+      if (owner[i] === id) { net[i] = bits & 31; seen[i] = now; }
+    }
+  }
+
+  function tryBroker(bi) {
+    link = connect(bi, [base + 'claim/+', base + 'in/+'], onMsg, state => {
+      if (state === 'up') {
+        everUp = true;
+        const url = location.href.split('#')[0] + '#j-' + room + '-' + bi;
+        $('joinUrl').textContent = url;
+        $('copyLink').hidden = false;
+        $('netStatus').textContent = location.protocol === 'file:'
+          ? '지금은 내 컴퓨터에서만 열린 파일입니다. 팀이 접속하려면 이 파일을 웹에 올리고 그 주소에서 여세요.'
+          : '팀은 아래 주소로 접속해 자기 팀을 고릅니다.';
+        publishLobby();
+      } else if (state === 'fail' && !everUp && bi + 1 < BROKERS.length) {
+        tryBroker(bi + 1); return false;
+      } else {
+        $('netStatus').textContent = '연결이 끊겼습니다. 다시 연결하는 중입니다.';
+      }
+    });
+  }
+  if (window.Paho) tryBroker(0);
+  else $('netStatus').textContent = '접속 기능을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침하세요.';
+
+  $('copyLink').onclick = () => {
+    try { navigator.clipboard.writeText($('joinUrl').textContent).then(() => { $('copyLink').textContent = '복사했습니다'; }, () => {}); } catch (e) {}
+  };
+
+  // 5초 동안 소식이 없는 조종기는 자리를 비운 것으로 본다
+  setInterval(() => {
+    const now = performance.now();
+    owner.forEach((o, i) => { if (o && now - seen[i] > 5000) { owner[i] = null; net[i] = 0; } });
+    renderLobby(); publishLobby();
+  }, 1000);
+}
+
+function controller() {
+  document.body.classList.add('ctl');
+  $('pad').hidden = false;
+  const base = 'mrace/' + JOIN[1] + '/', me = rid(10);
+  let team = -1, lobby = null, bits = 0, up = false;
+
+  TEAMS.forEach((name, i) => {
+    const b = document.createElement('button');
+    b.textContent = name; b.style.borderColor = COLORS[i];
+    b.onclick = () => { team = i; link.send(base + 'claim/' + i, me); };
+    $('padTeams').appendChild(b);
+  });
+  const mine = () => team >= 0 && lobby && lobby.o[team] === me;
+  const send = () => { if (mine()) link.send(base + 'in/' + team, me + ':' + bits); };
+
+  function render() {
+    const ok = mine();
+    $('padTeams').hidden = ok; $('padKeys').hidden = !ok;
+    [...$('padTeams').children].forEach((b, i) => { b.disabled = !lobby || !!lobby.o[i]; });
+    $('padTitle').textContent = ok ? TEAMS[team] : '팀을 고르세요';
+    let s = '';
+    if (!up) s = '연결하는 중입니다.';
+    else if (!lobby) s = '진행자 화면을 기다리는 중입니다.';
+    else if (!ok) s = '조종할 팀을 고르세요. 회색으로 바뀐 팀은 다른 사람이 이미 골랐습니다.';
+    else if (lobby.p === 'race') s = '레이스 중! 방향키로 움직이고, 스페이스바를 누른 채 다른 구슬에 닿으면 던집니다.';
+    else if (lobby.p === 'done' && Array.isArray(lobby.r)) {
+      const n = lobby.r.indexOf(team);
+      s = n < 0 ? '레이스가 끝났습니다.' : (n + 1) + '번째 발표, ' + TIMES[n] + ' 입니다.';
+    } else s = '접속했습니다. 진행자가 시작하면 공용 화면을 보면서 조종하세요.';
+    $('padStatus').textContent = s;
+  }
+
+  const link = connect(+JOIN[2] % BROKERS.length, [base + 'lobby'], (topic, text) => {
+    try { const d = JSON.parse(text); if (d && Array.isArray(d.o)) lobby = d; } catch (e) {}
+    render();
+  }, state => { up = state === 'up'; render(); });
+
+  const setBit = (bit, on) => {
+    const next = on ? bits | bit : bits & ~bit;
+    if (next !== bits) { bits = next; send(); }
+  };
+  const KEYS = { ArrowLeft: 1, ArrowRight: 2, ArrowUp: 4, ArrowDown: 8, ' ': 16 };
+  addEventListener('keydown', e => { if (KEYS[e.key]) { e.preventDefault(); setBit(KEYS[e.key], true); } });
+  addEventListener('keyup', e => { if (KEYS[e.key]) { e.preventDefault(); setBit(KEYS[e.key], false); } });
+  addEventListener('blur', () => { bits = 0; send(); });
+  $('padKeys').querySelectorAll('button').forEach(b => {
+    const bit = +b.dataset.bit;
+    const set = on => e => { e.preventDefault(); b.classList.toggle('down', on); setBit(bit, on); };
+    b.addEventListener('pointerdown', set(true));
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, set(false));
+  });
+  setInterval(send, 1000);   // 살아 있다는 신호
+  render();
+}
+
+if (JOIN) {
+  if (window.Paho) controller();
+  else { document.body.classList.add('ctl'); $('pad').hidden = false; $('padStatus').textContent = '접속 기능을 불러오지 못했습니다. 새로고침하세요.'; }
+} else {
+window.addEventListener('resize', resize);
+resize();
+renderRows([], 0);
+try {
+  const raw = JSON.parse(localStorage.getItem(STORE));
+  const saved = raw && raw.order;
+  if (Array.isArray(saved) && saved.length === TEAMS.length) {
+    finalOrder = saved;
+    newSim(raw.seed); log = Array.isArray(raw.log) ? raw.log : [];
+    sim.marbles.forEach(m => { m.done = true; });
+    camY = H;
+    showDone();
+  }
+} catch (e) {}
+requestAnimationFrame(draw);
+  host();
+}
+</script>
+</body>
+</html>
