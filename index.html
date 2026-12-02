@@ -200,7 +200,7 @@
 <script>
 /*SIM-START*/
 const W = 600, H = 3840, R = 12, FINISH = 3780, G = 900, SEG_T = 3;
-const REACH = 150, ARM_T = 0.18;   // 팔이 닿는 거리, 뻗는 데 걸리는 시간
+const REACH = 150, ARM_T = 0.1;   // 팔이 닿는 거리, 뻗는 데 걸리는 시간
 
 function createSim(rnd, count) {
   const pegs = [], segs = [], spinners = [];
@@ -316,7 +316,7 @@ function step(sim, dt) {
         if (v && !v.done && v.safe <= sim.t && Math.hypot(v.x - m.x, v.y - m.y) < REACH * 1.4) {
           a.hx = v.x; a.hy = v.y;
           v.vy = -750; v.vx = (sim.rnd() - 0.5) * 400;
-          v.dizzy = sim.t + 1; v.safe = sim.t + 2.5; m.cd = sim.t + 2.5;
+          v.dizzy = sim.t + 1; v.safe = sim.t + 2.5;
           sim.events.push({ type: 'throw', id: m.id, target: v.id });
         } else { a.target = -1; a.hx = m.x + a.ux * 90; a.hy = m.y + a.uy * 90; }
       }
@@ -329,7 +329,7 @@ function step(sim, dt) {
       }
       const side = k & 1 ? -1 : k & 2 ? 1 : m.vx < 0 ? -1 : 1;
       m.arm = { t0: sim.t, target, ux: side, uy: 0, hit: false, hx: 0, hy: 0 };
-      m.cd = sim.t + 0.7;
+      m.cd = sim.t + ARM_T * 2;   // 팔이 돌아오면 바로 다시 쓸 수 있다
       sim.events.push({ type: 'arm', id: m.id });
     }
     const sp = Math.hypot(m.vx, m.vy);
@@ -487,6 +487,8 @@ function seeded(a) {
 }
 let seed = 0, sim;
 const net = TEAMS.map(() => 0);     // 팀 조종기에서 지금 들어오는 입력
+const latch = TEAMS.map(() => 0);   // 짧게 톡 누른 스페이스바를 팔이 나올 때까지 기억해 둔다
+const lastArm = TEAMS.map(() => null);
 let log = [], lp = 0;               // [스텝 번호, 팀, 입력]을 이어 붙인 기록 (리플레이용)
 let publishLobby = () => {};
 function newSim(s) {
@@ -552,11 +554,15 @@ function draw(now) {
     acc += dt * 0.5;   // 실제 게임과 리플레이 모두 절반 속도
     while (acc >= 1 / 240) {
       if (phase === 'race') {
-        for (let i = 0; i < net.length; i++) if (sim.inputs[i] !== net[i]) { sim.inputs[i] = net[i]; log.push(sim.n, i, net[i]); }
+        for (let i = 0; i < net.length; i++) {
+          const v = net[i] | (latch[i] > now ? 16 : 0);
+          if (sim.inputs[i] !== v) { sim.inputs[i] = v; log.push(sim.n, i, v); }
+        }
       } else {
         while (lp < log.length && log[lp] === sim.n) { sim.inputs[log[lp + 1]] = log[lp + 2]; lp += 3; }
       }
       step(sim, 1 / 240); acc -= 1 / 240;
+      sim.marbles.forEach((m, i) => { if (m.arm && m.arm !== lastArm[i]) { lastArm[i] = m.arm; latch[i] = 0; } });
       if (sim.order.length === TEAMS.length) break;
     }
     if (phase === 'race') renderRows(ranking(sim), sim.order.length);
@@ -784,7 +790,7 @@ function host() {
       if (!owner[i] || owner[i] === text) { owner[i] = text.slice(0, 20); seen[i] = now; renderLobby(); publishLobby(); }
     } else if (part[2] === 'in') {
       const [id, bits] = text.split(':');
-      if (owner[i] === id) { net[i] = bits & 31; seen[i] = now; }
+      if (owner[i] === id) { net[i] = bits & 31; seen[i] = now; if (bits & 16) latch[i] = now + 600; }
     }
   }
 
