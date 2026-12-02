@@ -150,7 +150,7 @@
 <div class="wrap">
   <header>
     <h1>발표 순서 구슬 레이스 대전</h1>
-    <p>먼저 들어온 순서대로 발표합니다. 방향키로 움직이고, 스페이스바를 누른 채 다른 구슬에 닿으면 잡아서 뒤로 던집니다.</p>
+    <p>먼저 들어온 순서대로 발표합니다. 방향키로 움직이고, 스페이스바를 누르면 팔이 늘어나 가까운 구슬을 잡아 뒤로 던집니다.</p>
   </header>
 
   <div class="board"><canvas id="cv" aria-label="구슬 레이스 코스"></canvas><div class="caster" id="caster"></div></div>
@@ -200,6 +200,7 @@
 <script>
 /*SIM-START*/
 const W = 600, H = 3840, R = 12, FINISH = 3780, G = 900, SEG_T = 3;
+const REACH = 150, ARM_T = 0.18;   // 팔이 닿는 거리, 뻗는 데 걸리는 시간
 
 function createSim(rnd, count) {
   const pegs = [], segs = [], spinners = [];
@@ -259,7 +260,7 @@ function createSim(rnd, count) {
     [slots[i], slots[j]] = [slots[j], slots[i]];
   }
   const marbles = slots.map((x, id) => ({
-    id, x, y: 60, vx: (rnd() - 0.5) * 80, vy: 0, done: false, cx: x, cy: 60, ct: 0, dizzy: 0, cd: 0, safe: 0
+    id, x, y: 60, vx: (rnd() - 0.5) * 80, vy: 0, done: false, cx: x, cy: 60, ct: 0, dizzy: 0, cd: 0, safe: 0, arm: null
   }));
   return { t: 0, rnd, pegs, segs, spinners, marbles, order: [], kicks: 0, events: [], n: 0, inputs: slots.map(() => 0) };
 }
@@ -299,7 +300,6 @@ function step(sim, dt) {
   for (const s of sim.spinners) s.ang += s.w * dt;
   sim.n++;
   const live = sim.marbles.filter(m => !m.done);
-  const canGrab = (a, b) => (sim.inputs[a.id] & 16) && a.cd <= sim.t && a.dizzy <= sim.t && b.safe <= sim.t;
   for (const m of live) {
     m.vy += G * dt;
     // 입력: 1 왼쪽, 2 오른쪽, 4 위, 8 아래 (어지러운 동안은 안 먹힌다)
@@ -307,6 +307,30 @@ function step(sim, dt) {
     if (k) {
       m.vx += ((k & 2 ? 1 : 0) - (k & 1 ? 1 : 0)) * 900 * dt;
       m.vy += ((k & 8 ? 500 : 0) - (k & 4 ? 600 : 0)) * dt;
+    }
+    // 스페이스바(16): 팔을 뻗어 가장 가까운 구슬을 잡아 뒤(위)로 던진다
+    if (m.arm) {
+      const a = m.arm, v = a.target >= 0 ? sim.marbles[a.target] : null;
+      if (!a.hit && sim.t - a.t0 >= ARM_T) {
+        a.hit = true;
+        if (v && !v.done && v.safe <= sim.t && Math.hypot(v.x - m.x, v.y - m.y) < REACH * 1.4) {
+          a.hx = v.x; a.hy = v.y;
+          v.vy = -750; v.vx = (sim.rnd() - 0.5) * 400;
+          v.dizzy = sim.t + 1; v.safe = sim.t + 2.5; m.cd = sim.t + 2.5;
+          sim.events.push({ type: 'throw', id: m.id, target: v.id });
+        } else { a.target = -1; a.hx = m.x + a.ux * 90; a.hy = m.y + a.uy * 90; }
+      }
+      if (sim.t - a.t0 >= ARM_T * 2) m.arm = null;
+    } else if ((k & 16) && m.cd <= sim.t) {
+      let target = -1, best = REACH;
+      for (const o of live) {
+        const d = Math.hypot(o.x - m.x, o.y - m.y);
+        if (o !== m && o.safe <= sim.t && d < best) { best = d; target = o.id; }
+      }
+      const side = k & 1 ? -1 : k & 2 ? 1 : m.vx < 0 ? -1 : 1;
+      m.arm = { t0: sim.t, target, ux: side, uy: 0, hit: false, hx: 0, hy: 0 };
+      m.cd = sim.t + 0.7;
+      sim.events.push({ type: 'arm', id: m.id });
     }
     const sp = Math.hypot(m.vx, m.vy);
     if (sp > 1300) { m.vx *= 1300 / sp; m.vy *= 1300 / sp; }
@@ -332,14 +356,6 @@ function step(sim, dt) {
     if (d2 >= 4 * R * R) continue;
     const d = Math.sqrt(d2) || 0.001, nx = dx / d, ny = dy / d, push = (2 * R - d) / 2;
     a.x += nx * push; a.y += ny * push; b.x -= nx * push; b.y -= ny * push;
-    const ga = canGrab(a, b), gb = canGrab(b, a);
-    if (ga || gb) {   // 잡아서 뒤(위)로 던진다
-      const th = ga && (!gb || sim.rnd() < 0.5) ? a : b, vi = th === a ? b : a;
-      vi.vy = -750; vi.vx = (sim.rnd() - 0.5) * 400;
-      vi.dizzy = sim.t + 1; vi.safe = sim.t + 2.5; th.cd = sim.t + 2.5;
-      sim.events.push({ type: 'throw', id: th.id, target: vi.id });
-      continue;
-    }
     const vr = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
     if (vr < 0) {
       const jn = -0.85 * vr;
@@ -417,6 +433,7 @@ const SFX = {
   spin: () => tone(700, 0.35, 'sawtooth', 0.08, 120),
   kick: () => tone(300, 0.1, 'square', 0.08, 600),
   throw: () => tone(300, 0.3, 'sawtooth', 0.15, 1200),
+  arm: () => tone(500, 0.12, 'sine', 0.1, 950),
   finish: () => { tone(880, 0.15, 'triangle', 0.2); tone(1320, 0.3, 'triangle', 0.2, 0, 0.12); },
   fanfare: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.6 : 0.16, 'square', 0.12, 0, 0.5 + i * 0.16))
 };
@@ -436,7 +453,7 @@ function bubble(key, id) { bubbles[id] = { text: pick(BUBBLES[key]), until: perf
 function commentate() {
   for (const e of sim.events.splice(0)) {
     SFX[e.type]();
-    if (e.type === 'peg') continue;
+    if (e.type === 'peg' || e.type === 'arm') continue;
     if (e.type === 'finish') {
       const n = sim.order.indexOf(e.id) + 1;
       if (n === TEAMS.length) SFX.fanfare();
@@ -532,7 +549,7 @@ function draw(now) {
   if (phase === 'count' && now - countStart >= 2400) { phase = 'race'; $('status').textContent = '레이스 중입니다.'; lastTalk = now; say('start', null, 2); SFX.go(); }
   const running = phase === 'race' || phase === 'replay';
   if (running) {
-    acc += dt * (phase === 'replay' ? 0.5 : 1);
+    acc += dt * 0.5;   // 실제 게임과 리플레이 모두 절반 속도
     while (acc >= 1 / 240) {
       if (phase === 'race') {
         for (let i = 0; i < net.length; i++) if (sim.inputs[i] !== net[i]) { sim.inputs[i] = net[i]; log.push(sim.n, i, net[i]); }
@@ -605,6 +622,25 @@ function draw(now) {
     ctx.beginPath(); ctx.moveTo(24, 76); ctx.lineTo(576, 76); ctx.stroke();
   }
 
+  // 늘어나는 팔
+  for (const m of sim.marbles) {
+    const a = m.arm;
+    if (m.done || !a) continue;
+    const e = (sim.t - a.t0) / ARM_T, ext = Math.max(0, e < 1 ? e : 2 - e);
+    let tx, ty;
+    if (a.hit) { tx = a.hx; ty = a.hy; }
+    else if (a.target >= 0) { tx = sim.marbles[a.target].x; ty = sim.marbles[a.target].y; }
+    else { tx = m.x + a.ux * 90; ty = m.y + a.uy * 90; }
+    const hx = m.x + (tx - m.x) * ext, hy = m.y + (ty - m.y) * ext;
+    for (const [w, c] of [[9, '#1B1A3A'], [6, COLORS[m.id]]]) {
+      ctx.lineWidth = w; ctx.strokeStyle = c;
+      ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(hx, hy); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(hx, hy, 6.5, 0, 7);
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#1B1A3A'; ctx.stroke();
+  }
+
   ctx.font = '14px Jua, "Noto Sans KR", sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   for (const m of sim.marbles) {
@@ -661,7 +697,7 @@ function draw(now) {
     ctx.font = '22px Jua, "Noto Sans KR", sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillStyle = '#FFD23F';
-    ctx.fillText('리플레이 ×0.5', 36, 14);
+    ctx.fillText('리플레이', 36, 14);
   }
   requestAnimationFrame(draw);
 }
@@ -689,7 +725,7 @@ $('replay').onclick = () => {
   phase = 'replay'; lp = 0; camY = 0; acc = 0; leaderId = -1; lastTalk = performance.now();
   $('replay').disabled = true; $('redo').disabled = true; $('confirm').hidden = true;
   $('caster').textContent = ''; sayUntil = 0;
-  $('status').textContent = '리플레이 중입니다. 절반 속도로 재생합니다.';
+  $('status').textContent = '리플레이 중입니다.';
 };
 $('redo').onclick = () => { $('confirm').hidden = false; $('redoNo').focus(); };
 $('redoNo').onclick = () => { $('confirm').hidden = true; };
@@ -809,7 +845,7 @@ function controller() {
     if (!up) s = '연결하는 중입니다.';
     else if (!lobby) s = '진행자 화면을 기다리는 중입니다.';
     else if (!ok) s = '조종할 팀을 고르세요. 회색으로 바뀐 팀은 다른 사람이 이미 골랐습니다.';
-    else if (lobby.p === 'race') s = '레이스 중! 방향키로 움직이고, 스페이스바를 누른 채 다른 구슬에 닿으면 던집니다.';
+    else if (lobby.p === 'race') s = '레이스 중! 방향키로 움직이고, 스페이스바로 팔을 뻗어 가까운 구슬을 던지세요.';
     else if (lobby.p === 'done' && Array.isArray(lobby.r)) {
       const n = lobby.r.indexOf(team);
       s = n < 0 ? '레이스가 끝났습니다.' : (n + 1) + '번째 발표, ' + TIMES[n] + ' 입니다.';
@@ -824,7 +860,10 @@ function controller() {
 
   const setBit = (bit, on) => {
     const next = on ? bits | bit : bits & ~bit;
-    if (next !== bits) { bits = next; send(); }
+    if (next !== bits) {
+      bits = next; send();
+      $('padKeys').querySelectorAll('button').forEach(b => b.classList.toggle('down', !!(bits & b.dataset.bit)));
+    }
   };
   const KEYS = { ArrowLeft: 1, ArrowRight: 2, ArrowUp: 4, ArrowDown: 8, ' ': 16 };
   addEventListener('keydown', e => { if (KEYS[e.key]) { e.preventDefault(); setBit(KEYS[e.key], true); } });
@@ -832,7 +871,7 @@ function controller() {
   addEventListener('blur', () => { bits = 0; send(); });
   $('padKeys').querySelectorAll('button').forEach(b => {
     const bit = +b.dataset.bit;
-    const set = on => e => { e.preventDefault(); b.classList.toggle('down', on); setBit(bit, on); };
+    const set = on => e => { e.preventDefault(); setBit(bit, on); };
     b.addEventListener('pointerdown', set(true));
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, set(false));
   });
